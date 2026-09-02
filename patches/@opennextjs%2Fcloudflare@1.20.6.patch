@@ -1,0 +1,34 @@
+diff --git a/node_modules/@opennextjs/cloudflare/.bun-tag-b01e207aa736ccf2 b/.bun-tag-b01e207aa736ccf2
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/dist/cli/build/bundle-server.js b/dist/cli/build/bundle-server.js
+index f59e677181f1d0007993e36e05901f1f012689f9..c9c90160ac0f472584164270a7c0937fda41f6b7 100644
+--- a/dist/cli/build/bundle-server.js
++++ b/dist/cli/build/bundle-server.js
+@@ -68,6 +68,8 @@ export async function bundleServer(buildOpts, projectOpts) {
+         // Minify code as much as possible but stay safe by not renaming identifiers
+         minifyWhitespace: projectOpts.minify && !debug,
+         minifyIdentifiers: false,
++        // PATCHED: the PPR postponed state stores component names, and esbuild scope hoisting renames colliding identifiers (`oe` -> `oe2`), which breaks React resume.
++        keepNames: true,
+         minifySyntax: projectOpts.minify && !debug,
+         legalComments: "none",
+         metafile: true,
+diff --git a/dist/cli/build/open-next/bundle-node-middleware.js b/dist/cli/build/open-next/bundle-node-middleware.js
+index 6cc1cb15b8b5cf8aaa8ef2c922bff499b35f9704..fdc74cd577245fdd7a2bab4dd9900c104eb60a4d 100644
+--- a/dist/cli/build/open-next/bundle-node-middleware.js
++++ b/dist/cli/build/open-next/bundle-node-middleware.js
+@@ -164,7 +164,12 @@ export async function bundleNodeMiddleware(options) {
+     // dependency that most apps do not install. On the edge runtime Next.js does not fall
+     // back to its compiled copy when the require throws, so alias to that copy - but only
+     // when the app has not installed the real package, otherwise the real one is used.
+-    const hasOpentelemetry = existsSync(path.join(options.appBuildOutputPath, "node_modules", "@opentelemetry", "api"));
++    // PATCHED: https://github.com/opennextjs/opennextjs-cloudflare/issues/969
++    // When the app has `@opentelemetry/api` installed (here: a transitive dep of `ai`), the copy
++    // traced next to the middleware only contains the CommonJS `build/src` while this bundle
++    // resolves the package's `module` condition, which points at the untraced `build/esm`.
++    // Always use the copy precompiled by Next.js, as `fixRequire` does for the server bundle.
++    const hasOpentelemetry = false;
+     const updater = new ContentUpdater(options);
+     await build({
+         entryPoints: [path.join(options.openNextDistDir, "adapters", "middleware.js")],

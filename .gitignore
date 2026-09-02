@@ -49,3 +49,9 @@ backend.md
 # clerk configuration (can include secrets)
 /.clerk/
 CLAUDE.md
+
+# cloudflare
+.open-next/
+.dev.vars
+.wrangler/
+cloudflare-env.d.ts

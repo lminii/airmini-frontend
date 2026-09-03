@@ -5,7 +5,6 @@ const isProtectedRoute = createRouteMatcher([
 	"/dashboard(.*)",
 	"/settings(.*)",
 	// "/chat(.*)",
-	"/chat/:id",
 ]);
 
 export default clerkMiddleware(async (auth, req) => {

@@ -49,7 +49,7 @@ export default function RootLayout({
 					{/* DynamicClerkProvider calls connection() before ClerkProvider to satisfy PPR */}
 					<Suspense fallback={<AppSkeleton />}>
 						<DynamicClerkProvider>
-							<Suspense fallback={children}>
+							<Suspense fallback={<AppSkeleton />}>
 								<ThemeDataProvider>{children}</ThemeDataProvider>
 							</Suspense>
 						</DynamicClerkProvider>

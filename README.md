@@ -4,9 +4,9 @@ AI travel assistant. Ask about visas, flights, accommodations, travel tips. It s
 
 ## Why I Built This
 
-Wanted to build something with streaming AI responses that wasn't just another ChatGPT wrapper. Travel seemed like a good domain it needs real-time data (visa requirements change, flight prices fluctuate), and there's actual value in combining multiple data sources into one answer.
+Wanted to build something with streaming AI responses that wasn't another ChatGPT wrapper. Travel needs current data (visa rules change, flight prices move), so there is real value in combining several sources into one answer.
 
-The interesting frontend challenges: streaming text that renders as it arrives, visualizing the AI's reasoning process, and handling rate limiting gracefully.
+The frontend problems I wanted to solve were streaming text that renders as it arrives, showing what the model is doing before the answer, and rate limiting without a wall.
 
 ## Tech Decisions
 
@@ -21,22 +21,22 @@ const { messages, input, handleSubmit, isLoading } = useChat({
 })
 ```
 
-Without this, you'd be manually parsing SSE events, managing message state, handling reconnection. The SDK abstracts all of that. It also handles the message history format that most LLM APIs expect.
+Without this, you'd be parsing SSE events and managing message state by hand. It also handles the message history format the backend expects.
 
-The `/api/chat` route is just a proxy — validates auth, checks rate limits, then forwards to the actual backend service that talks to the LLM.
+The `/api/chat` route is a proxy. It validates auth, checks rate limits, then forwards to the backend service that talks to the LLM.
 
 ### Thought Visualization
 
-The backend doesn't just return a final answer. It streams "thought phases" — what it's analyzing, what it's searching for, what knowledge it's pulling from. The frontend parses these phases and renders them as collapsible sections above the response.
+The backend doesn't only return a final answer. It streams "thought phases": what it's analyzing, what it's searching for, what knowledge it's pulling from. The frontend parses these phases and renders them as collapsible sections above the response.
 
 Phases like:
-- **Analysis** — Understanding what you're asking
-- **Search** — Looking up real-time data
-- **Knowledge** — Pulling from trained knowledge
-- **Visa** — Checking visa requirements specifically
-- **Validation** — Verifying the answer makes sense
+- **Analysis**: understanding what you're asking
+- **Search**: looking up current data
+- **Knowledge**: pulling from the knowledge base
+- **Visa**: checking visa requirements
+- **Validation**: checking the answer against the sources
 
-This isn't just for show. When the AI gives you visa info, you want to know if it actually checked a source or if it's hallucinating from training data. The thought visualization makes that transparent.
+When the model gives you visa info, you want to know whether it checked a source or is guessing from training data. The phases show which it was.
 
 ### Trip Context
 
@@ -50,43 +50,42 @@ Travel questions need context. "Do I need a visa?" depends on your nationality, 
 
 This gets sent with every message. The backend uses it to personalize responses without you repeating yourself.
 
-Stored in component state, not the database. If you refresh, it's gone. Intentional — travel context is session-specific, not something you'd want persisted forever.
+Stored in component state, not the database. If you refresh, it's gone. That's intentional. Trip context belongs to one session.
 
 ### Rate Limiting with Upstash Redis
 
-Free AI API calls aren't free. I needed to limit usage — 30 messages per 2-hour rolling window for authenticated users.
+AI API calls cost money, so there are two limits.
 
-Upstash Redis handles this. It's serverless Redis, pay-per-request, works great with edge functions. The rate limit logic:
+Guests get 5 messages per 24 hours, keyed by IP. That one lives in Upstash Redis through `@upstash/ratelimit` with a fixed window, since a guest has no account to hang a counter on.
 
-1. User sends message
-2. Check Redis for their usage count in the current window
-3. If under limit, increment and proceed
-4. If over, return a 429 with time until reset
+Signed-in users get 30 messages per 2-hour window. That counter lives in Clerk `publicMetadata`, updated by a server action that consumes one credit per message. It keeps the count next to the user, and the frontend can show how many messages are left from the user object it already has.
 
-The count is stored in Clerk user metadata too, so the frontend can show "X messages remaining" without an extra API call.
+Either way, going over returns a 429 with the reset time.
 
 ### Clerk for Auth
 
-Same as other projects — Google OAuth, session management, webhooks. The interesting bit here is using Clerk's `getToken()` to get a JWT that the backend can verify. The backend doesn't trust the frontend; it validates the token independently.
+Same as my other projects: Google OAuth and session management. The interesting bit here is using Clerk's `getToken()` in the route handler to get a JWT that the backend can verify. The backend doesn't trust the frontend; it validates the token itself.
 
 ```typescript
-const token = await getToken({ template: 'airmini' })
-// Send to backend in Authorization header
+const { userId, getToken } = await auth();
+const token = await getToken();
+// Sent to the backend in the Authorization header
 ```
 
 ### Theme System
 
-Nine preset themes with HSL color variables. Users can also adjust border radius, scale, and layout. All stored in localStorage and applied via CSS custom properties.
+Nine preset themes defined in `lib/themes.ts`, with OKLCH colors. Users can also adjust border radius, scale, and layout. All stored in localStorage and applied via CSS custom properties.
 
 ```typescript
-const themes = {
-  default: { primary: '220 70% 50%', ... },
-  'neon-lab': { primary: '280 100% 60%', ... },
-  // ...
-}
+export const THEMES = [
+	{ name: "Default", value: "default", colors: ["oklch(0.33 0 0)"] },
+	{ name: "Underground", value: "underground", colors: ["oklch(0.5315 0.0694 156.19)"] },
+	{ name: "Rose Garden", value: "rose-garden", colors: ["oklch(0.5827 0.2418 12.23)"] },
+	// ...
+];
 ```
 
-Overkill for an MVP? Probably. But theming is one of those things that's easy to add early and painful to retrofit later. And people actually use it — the neon theme is surprisingly popular.
+More than an MVP needs, but theming is easy to add early and painful to retrofit.
 
 ## How Streaming Works
 
@@ -107,26 +106,26 @@ useChat hook parses stream
 MessageList renders tokens as they arrive
 ```
 
-The backend is a separate service (FastAPI + LangGraph). The frontend doesn't know anything about the LLM — it just renders what comes back. Clean separation.
+The backend is a separate service (FastAPI + LangGraph). The frontend doesn't know anything about the LLM. It renders what comes back.
 
 ## Stuff That Was Tricky
 
-**Streaming markdown rendering** — Markdown needs to be parsed, but the text arrives incomplete. You can't parse half a code block. react-markdown handles this okay, but there are edge cases where formatting flickers as more tokens arrive.
+**Streaming markdown rendering.** Markdown needs to be parsed, but the text arrives incomplete. You can't parse half a code block. react-markdown copes, but formatting flickers while a block is still open.
 
-**Thought phases mid-stream** — The backend sends structured data (thought phases) interleaved with the response text. Parsing that out of a stream without breaking the text flow required some state management gymnastics.
+**Thought phases mid-stream.** The backend sends structured data (thought phases) interleaved with the response text. Pulling that out of the stream without breaking the text flow took more state than I expected.
 
-**Rate limit UX** — When someone hits the limit, what do you show? A countdown? A hard wall? I went with a soft warning at 5 remaining, then a modal when they're out. The modal shows when credits reset.
+**Rate limit UX.** I went with a soft warning at 5 remaining, then a modal when they're out. The modal shows when credits reset.
 
 ## Stack
 
 | What | Why |
 |------|-----|
 | Next.js 16 + React 19 | App Router, server actions |
-| Vercel AI SDK | Streaming chat without the boilerplate |
+| Vercel AI SDK | Streaming chat |
 | Clerk | Auth + JWT for backend verification |
-| Upstash Redis | Serverless rate limiting |
-| Tailwind + shadcn/ui | Fast styling, theme support |
-| Framer Motion | Smooth transitions for chat UI |
+| Upstash Redis | Guest rate limiting |
+| Tailwind + shadcn/ui | Styling, theme support |
+| Framer Motion | Chat UI transitions |
 | Shiki | Code highlighting in responses |
 
 ## Deployment

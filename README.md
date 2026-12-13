@@ -8,6 +8,13 @@ Wanted to build something with streaming AI responses that wasn't another ChatGP
 
 The frontend problems I wanted to solve were streaming text that renders as it arrives, showing what the model is doing before the answer, and rate limiting without a wall.
 
+## Architecture
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/stack-dark.png">
+  <img alt="Architecture of Airmini: the Next.js frontend on Cloudflare Workers streams chat over SSE from a FastAPI and LangGraph backend in a Cloudflare Container. The graph calls OpenAI, Neon with pgvector, Tavily web search and a visa API. Clerk and Upstash Redis serve both apps, and LangSmith collects traces." src="docs/stack.png">
+</picture>
+
 ## Tech Decisions
 
 ### Vercel AI SDK for Streaming
